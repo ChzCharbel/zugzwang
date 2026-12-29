@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+venv/
+ENV/
+
+# Testing & Linting
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.aws/
+
+# ML Data, Weights & Large Artifacts (stored in AWS S3, never in Git)
+data/raw/
+data/processed/
+data/*.csv
+data/*.zst
+data/*.jsonl
+data/*.parquet
+models/
+checkpoints/
+outputs/
+wandb/
+mlruns/
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.gguf
+*.onnx
+
+# Chess Engines (binaries installed locally or via CI apt)
+stockfish*
+*.exe
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
