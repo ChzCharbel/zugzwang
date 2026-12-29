@@ -1,0 +1,25 @@
+# Deterministic Stockfish oracle, multi-objective reward, and CI Eval Gate configuration
+seed: 42
+
+oracle:
+  stockfish_path: "stockfish"
+  depth: 12
+  nodes: 50000
+  threads: 1
+  hash_mb: 64
+  mate_score_cp: 1000
+
+reward:
+  weights:
+    schema: 0.15
+    legal: 0.25
+    tactics: 0.45
+    motifs: 0.15
+  blunder_cpl_cutoff: 150.0
+  cpl_decay_scale: 100.0
+
+eval_gate:
+  min_json_valid_rate: 0.97
+  min_legal_move_rate: 0.90
+  max_legality_regression: 0.01
+  max_cpl_regression: 15.0
