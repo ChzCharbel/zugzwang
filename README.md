@@ -1,0 +1,132 @@
+# Zugzwang: Verifiable Chess Post-Training & Low-Latency Inference System
+
+> *In chess, **zugzwang** is a position where every move worsens the player's standing—making exact tactical calculation essential.*  
+> **Eval-Driven ML Engineering** project combining **two-stage LLM post-training (`QLoRA` SFT + verifiable `GRPO`/`DPO` with Stockfish)** and **production serving (`FastAPI`, `Redis` Zobrist caching, `vLLM`/`llama.cpp`, `Docker`, `AWS`, `k6`, `GitHub Actions`)**.
+
+![Status](https://img.shields.io/badge/status-M0%20Complete-brightgreen)
+![Methodology](https://img.shields.io/badge/methodology-Eval--Driven%20ML-informational)
+![Python](https://img.shields.io/badge/python-3.11+-3776AB)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+---
+
+## Why This Project Exists
+
+General-purpose small LLMs (`3B–8B`) struggle on chess positions: they misread raw FEN strings, hallucinate illegal moves, break structured JSON schemas, and invent tactical justifications.
+
+Chess offers a rare property in generative AI: a **deterministic, zero-noise verifier** (`python-chess` + **Stockfish**). This project exploits that oracle to:
+1. Measure and compare board representations (`Raw FEN` vs `FEN + ASCII Grid`) via controlled ablations.
+2. Fine-tune a small open-weight model (**Qwen2.5-3B-Instruct**) using **QLoRA SFT** followed by **verifiable preference/RL alignment (`GRPO`/`DPO`)** guided directly by legality, Centipawn Loss (CPL), and tactical motif accuracy.
+3. Serve the quantized model behind a production-grade **FastAPI + Redis (Zobrist Hash) + Prometheus** gateway on **AWS**, validated by automated CI **Eval Gates** and **`k6` load tests**.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    subgraph Offline["Offline Training & Eval Pipeline (AWS EC2 g5.xlarge + S3)"]
+        A["Lichess Puzzles Dump"] --> B["Zobrist Deduplication & Stratified Split"]
+        B --> C["Stage 1: SFT (QLoRA)"]
+        C --> D["Stage 2: GRPO / DPO"]
+        O["Deterministic Oracle<br/>(python-chess + Stockfish)"] --> D
+        D --> E["Quantized Model<br/>(AWQ / GGUF Q4_K_M)"]
+        E --> F["AWS S3 Artifact Store"]
+        E --> G["Eval Harness (500 Held-Out Puzzles)"]
+        O --> G
+    end
+
+    subgraph Online["Online Serving Stack (Docker / AWS)"]
+        U["Client / k6 Load Test"] --> GW["FastAPI Gateway"]
+        GW -->|"FEN -> Zobrist Hash"| R["Redis Cache (<10ms hit)"]
+        R -->|"Cache Miss"| INF["Inference Server<br/>(vLLM / llama.cpp)"]
+        INF --> GR["python-chess Legality Guardrail"]
+        GR --> GW
+        GW --> M["Prometheus /metrics"]
+    end
+
+    F -.-> INF
+```
+
+---
+
+## Input / Output Contract
+
+**Input:** Valid chess `FEN` string (normalized and converted internally to the active board representation).
+
+**Output (strict Pydantic JSON):**
+```json
+{
+  "best_move": "f3g5",
+  "principal_variation": ["f3g5", "e8g8", "d1h5"],
+  "tactical_motifs": ["kingsideAttack", "fork"],
+  "eval_bucket": "winning_white",
+  "explanation": "Ng5 targets f7 and clears the path for Qh5, creating decisive kingside threats."
+}
+```
+
+All moves use unambiguous **UCI notation** validated programmatically via `python-chess`.
+
+---
+
+## Benchmark Matrix (500 Stratified Held-Out Puzzles)
+
+> Metrics will be populated strictly from reproducible runs logged in [`docs/EXPERIMENT_LOG.md`](docs/EXPERIMENT_LOG.md).
+
+| Model / Stage | Representation | JSON Valid (%) | Legal Move (%) | Exact Puzzle Match (%) | Avg CPL (↓) | Motif F1 (↑) | p95 Latency | Est. Cost / 1k Req |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Qwen2.5-3B-Instruct` (Base) | Raw FEN | TBD *(M1)* | TBD | TBD | TBD | TBD | TBD | TBD |
+| `Qwen2.5-3B-Instruct` (Base) | FEN + ASCII | TBD *(M1)* | TBD | TBD | TBD | TBD | TBD | TBD |
+| Frontier Reference (`Gemini Flash`) | FEN + ASCII | TBD *(M1)* | TBD | TBD | TBD | TBD | TBD | TBD |
+| **Stage 1: SFT (`QLoRA`)** | Best Ablation | TBD *(M2)* | TBD | TBD | TBD | TBD | TBD | TBD |
+| **Stage 2: SFT + `GRPO`/`DPO`** | Best Ablation | TBD *(M3)* | TBD | TBD | TBD | TBD | TBD | TBD |
+| **Stage 2 Quantized (`AWQ`/`GGUF`)** | Best Ablation | TBD *(M3)* | TBD | TBD | TBD | TBD | TBD | TBD |
+
+---
+
+## Engineering Methodology & Milestones
+
+This project follows **Eval-Driven ML Engineering** (detailed in [`docs/ML_SRS.md`](docs/ML_SRS.md)):
+- **Eval-First:** Fixed test set and deterministic Stockfish evaluator built before any training run.
+- **Local-First Cost Governance:** Every training/eval module passes unit tests and local smoke tests before launching paid AWS GPU compute.
+- **CI Eval Gates:** Automated checks prevent merging or promoting models that regress legality, schema validity, or latency.
+
+| Milestone | Scope | Status |
+| :--- | :--- | :---: |
+| **M0 — Spec, Scaffolding & CI** | `ML_SRS.md`, `pyproject.toml`, Pydantic schemas, FEN/Zobrist utilities, `ruff` + `pytest` CI | Done |
+| **M1 — Dataset, Oracle & Baselines** | Stratified Lichess split (Zobrist deduplicated), Stockfish reward/eval harness, Base & Frontier baselines | Planned |
+| **M2 — Stage 1: SFT (`QLoRA`) + Ablation** | Local smoke test -> AWS `g5.xlarge` training -> `Raw FEN` vs `FEN + ASCII` ablation -> S3 artifact | Planned |
+| **M3 — Stage 2: `GRPO`/`DPO` + Quantization** | Verifiable Stockfish post-training, `AWQ`/`GGUF` export, full comparison table | Planned |
+| **M4 — Production Serving, AWS & Load Tests** | `FastAPI` + `Redis` Zobrist cache + `python-chess` guardrail + `/metrics` + `Docker` + `k6` + AWS deploy | Planned |
+
+---
+
+## Planned Repository Structure
+
+```text
+zugzwang/
+├── docs/
+│   ├── ML_SRS.md               # ML System Requirements & Eval-Driven Design Specification
+│   └── EXPERIMENT_LOG.md       # Reproducible experiment registry (hypothesis -> metrics -> decision)
+├── configs/                    # YAML configs for data, SFT, GRPO/DPO, eval, and serving
+├── src/
+│   └── zugzwang/
+│       ├── schema.py           # Strict Pydantic I/O contracts
+│       ├── board.py            # FEN normalization, ASCII board renderer, Zobrist hashing
+│       ├── data/               # Lichess puzzle ingestion, stratification, anti-leakage splits
+│       ├── eval/               # Deterministic Stockfish reward & benchmark harness
+│       ├── train/              # Stage 1 (QLoRA SFT) and Stage 2 (GRPO/DPO) scripts
+│       └── serving/            # FastAPI gateway, Redis Zobrist cache, guardrail, Prometheus metrics
+├── tests/                      # Unit & integration tests (pytest)
+├── docker/                     # Dockerfiles & docker-compose stack
+├── loadtest/                   # k6 concurrency & latency benchmark scripts
+├── reports/                    # Versioned JSON/Markdown eval & load-test outputs
+└── .github/workflows/          # CI lint, tests, and automated Eval Gate
+```
+
+---
+
+## Documentation
+
+- **[ML System Requirements Specification (`docs/ML_SRS.md`)](docs/ML_SRS.md)** — Full functional/non-functional requirements, reward math, SLAs, AWS budget governance, and CI Eval Gate specification.
+- **[Experiment Log (`docs/EXPERIMENT_LOG.md`)](docs/EXPERIMENT_LOG.md)** — Structured log of every ablation, training run, and serving benchmark.
