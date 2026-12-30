@@ -1,0 +1,26 @@
+# Dataset ingestion, stratification, and anti-leakage split configuration (DR-01)
+source:
+  lichess_url: "https://database.lichess.org/lichess_db_puzzle.csv.zst"
+  min_popularity: 75
+  min_nb_plays: 100
+
+seed: 42
+
+elo_bands:
+  - name: "1000-1400"
+    min_rating: 1000
+    max_rating: 1399
+  - name: "1400-1800"
+    min_rating: 1400
+    max_rating: 1799
+  - name: "1800-2200"
+    min_rating: 1800
+    max_rating: 2199
+  - name: "2200+"
+    min_rating: 2200
+    max_rating: 4000
+
+splits:
+  train: 25000
+  val: 500
+  test: 500
