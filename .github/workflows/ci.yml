@@ -23,6 +23,11 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
+      - name: Install Stockfish chess engine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y stockfish
+
       - name: Install package and dev dependencies
         run: |
           python -m pip install --upgrade pip
