@@ -7,12 +7,14 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import time
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
+from urllib import error as urllib_error
 from urllib import request as urllib_request
 
 import yaml
@@ -49,8 +51,28 @@ class PredictionClient(Protocol):
         ...
 
 
+RETRYABLE_HTTP_STATUSES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
+
+
+def load_dotenv_file(path: Path = Path(".env")) -> None:
+    """Load KEY=VALUE pairs from a local .env file without overriding existing env vars."""
+    if not path.is_file():
+        return
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1]
+        if key:
+            os.environ.setdefault(key, value)
+
+
 class OpenAICompatibleClient:
-    """Zero-extra-dependency client for vLLM, llama.cpp server, or OpenAI-compatible APIs."""
+    """Zero-extra-dependency client for vLLM, llama.cpp, or OpenAI-compatible APIs."""
 
     def __init__(
         self,
@@ -61,13 +83,51 @@ class OpenAICompatibleClient:
         temperature: float = 0.0,
         max_tokens: int = 256,
         timeout_s: float = 60.0,
+        rpm: float | None = None,
+        max_retries: int = 5,
+        base_backoff_s: float = 5.0,
+        sleep_fn: Callable[[float], None] = time.sleep,
+        clock_fn: Callable[[], float] = time.monotonic,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.model = model
-        self.api_key = api_key or os.getenv("OPENAI_API_KEY", "EMPTY")
+        self.api_key = api_key or self._resolve_api_key(self.base_url)
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.timeout_s = timeout_s
+        self.rpm = rpm
+        self.max_retries = max_retries
+        self.base_backoff_s = base_backoff_s
+        self._sleep = sleep_fn
+        self._clock = clock_fn
+        self._last_request_ts: float | None = None
+
+    @staticmethod
+    def _resolve_api_key(base_url: str) -> str:
+        if "generativelanguage.googleapis.com" in base_url:
+            return os.getenv("GEMINI_API_KEY") or os.getenv("OPENAI_API_KEY") or "EMPTY"
+        return os.getenv("OPENAI_API_KEY") or os.getenv("GEMINI_API_KEY") or "EMPTY"
+
+    def _wait_for_rate_limit(self) -> None:
+        if self.rpm is None or self.rpm <= 0:
+            return
+        min_interval = 60.0 / self.rpm
+        now = self._clock()
+        if self._last_request_ts is not None:
+            elapsed = now - self._last_request_ts
+            if elapsed < min_interval:
+                self._sleep(min_interval - elapsed)
+        self._last_request_ts = self._clock()
+
+    def _retry_delay_s(self, exc: Exception, attempt: int) -> float:
+        if isinstance(exc, urllib_error.HTTPError) and exc.headers is not None:
+            retry_after = exc.headers.get("Retry-After")
+            if retry_after is not None:
+                try:
+                    return max(0.0, float(retry_after))
+                except ValueError:
+                    pass
+        return self.base_backoff_s * (2**attempt)
 
     def predict(self, system_prompt: str, user_prompt: str) -> tuple[str, float]:
         payload = {
@@ -80,21 +140,51 @@ class OpenAICompatibleClient:
             ],
         }
         body = json.dumps(payload).encode("utf-8")
-        req = urllib_request.Request(
-            f"{self.base_url}/chat/completions",
-            data=body,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.api_key}",
-            },
-            method="POST",
-        )
-        start = time.perf_counter()
-        with urllib_request.urlopen(req, timeout=self.timeout_s) as resp:
-            raw_json = json.loads(resp.read().decode("utf-8"))
-        latency_ms = (time.perf_counter() - start) * 1000.0
-        content = raw_json["choices"][0]["message"]["content"]
-        return str(content), latency_ms
+
+        for attempt in range(self.max_retries + 1):
+            self._wait_for_rate_limit()
+            req = urllib_request.Request(
+                f"{self.base_url}/chat/completions",
+                data=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {self.api_key}",
+                },
+                method="POST",
+            )
+            start = time.perf_counter()
+            try:
+                with urllib_request.urlopen(req, timeout=self.timeout_s) as resp:
+                    raw_json = json.loads(resp.read().decode("utf-8"))
+                latency_ms = (time.perf_counter() - start) * 1000.0
+                content = raw_json["choices"][0]["message"]["content"]
+                return str(content), latency_ms
+            except urllib_error.HTTPError as exc:
+                if exc.code not in RETRYABLE_HTTP_STATUSES or attempt >= self.max_retries:
+                    err_body = exc.read().decode("utf-8", errors="replace")[:500]
+                    print(f"HTTP {exc.code} error body: {err_body}", file=sys.stderr, flush=True)
+                    raise
+                delay = self._retry_delay_s(exc, attempt)
+                print(
+                    f"[retry {attempt + 1}/{self.max_retries}] HTTP {exc.code}; "
+                    f"sleeping {delay:.1f}s...",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                self._sleep(delay)
+            except (urllib_error.URLError, TimeoutError) as exc:
+                if attempt >= self.max_retries:
+                    raise
+                delay = self._retry_delay_s(exc, attempt)
+                print(
+                    f"[retry {attempt + 1}/{self.max_retries}] Network error ({exc}); "
+                    f"sleeping {delay:.1f}s...",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                self._sleep(delay)
+
+        raise RuntimeError("Unreachable retry loop termination.")
 
 
 class EloBandMetrics(BaseModel):
@@ -276,6 +366,39 @@ def _file_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _load_prediction_cache(path: Path | None) -> dict[str, tuple[str, float]]:
+    cached: dict[str, tuple[str, float]] = {}
+    if path is None or not path.is_file():
+        return cached
+    with path.open("r", encoding="utf-8") as fh:
+        for line in fh:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            row = json.loads(stripped)
+            cached[str(row["puzzle_id"])] = (str(row["raw_output"]), float(row["latency_ms"]))
+    return cached
+
+
+def _append_prediction_cache(
+    path: Path | None,
+    puzzle_id: str,
+    raw_output: str,
+    latency_ms: float,
+) -> None:
+    if path is None:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = {
+        "puzzle_id": puzzle_id,
+        "raw_output": raw_output,
+        "latency_ms": latency_ms,
+    }
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(record) + "\n")
+        fh.flush()
+
+
 def run_benchmark(
     *,
     puzzles: Sequence[PuzzleRecord],
@@ -291,14 +414,25 @@ def run_benchmark(
     weights: RewardWeights | None = None,
     blunder_cpl_cutoff: float = 150.0,
     cpl_decay_scale: float = 100.0,
+    predictions_cache_path: Path | None = None,
+    progress_every: int = 25,
 ) -> BenchmarkReport:
-    """Run deterministic evaluation over all puzzles and return a BenchmarkReport."""
+    """Run deterministic evaluation over all puzzles with optional resumable caching."""
+    cached = _load_prediction_cache(predictions_cache_path)
     breakdowns: list[RewardBreakdown] = []
     latencies: list[float] = []
+    total = len(puzzles)
 
-    for puzzle in puzzles:
-        user_prompt = format_board_prompt(puzzle.puzzle_fen, representation=representation)
-        raw_output, latency_ms = client.predict(SYSTEM_PROMPT, user_prompt)
+    for idx, puzzle in enumerate(puzzles, start=1):
+        if puzzle.puzzle_id in cached:
+            raw_output, latency_ms = cached[puzzle.puzzle_id]
+        else:
+            user_prompt = format_board_prompt(puzzle.puzzle_fen, representation=representation)
+            raw_output, latency_ms = client.predict(SYSTEM_PROMPT, user_prompt)
+            _append_prediction_cache(
+                predictions_cache_path, puzzle.puzzle_id, raw_output, latency_ms
+            )
+
         latencies.append(latency_ms)
         breakdowns.append(
             score_response(
@@ -310,6 +444,14 @@ def run_benchmark(
                 cpl_decay_scale=cpl_decay_scale,
             )
         )
+
+        if progress_every > 0 and (idx % progress_every == 0 or idx == total):
+            legal_so_far = sum(1 for b in breakdowns if b.best_move_legal) / idx
+            valid_so_far = sum(1 for b in breakdowns if b.r_schema >= 1.0) / idx
+            print(
+                f"[{run_id}] {idx}/{total} | json={valid_so_far:.1%} | legal={legal_so_far:.1%}",
+                flush=True,
+            )
 
     summary = aggregate_metrics(breakdowns, latencies)
     return BenchmarkReport(
@@ -343,12 +485,37 @@ def main() -> None:
     run_cmd.add_argument("--config", type=Path, default=Path("configs/eval.yaml"))
     run_cmd.add_argument("--output", type=Path, required=True)
     run_cmd.add_argument("--limit", type=int, default=None)
+    run_cmd.add_argument(
+        "--rpm",
+        type=float,
+        default=None,
+        help="Optional max requests per minute to respect API rate limits (e.g. 10).",
+    )
+    run_cmd.add_argument(
+        "--max-retries",
+        type=int,
+        default=5,
+        help="Max retries with exponential backoff on HTTP 429/5xx errors.",
+    )
+    run_cmd.add_argument(
+        "--max-tokens",
+        type=int,
+        default=512,
+        help="Max completion tokens per puzzle.",
+    )
+    run_cmd.add_argument(
+        "--predictions-cache",
+        type=Path,
+        default=None,
+        help="Optional JSONL path to cache raw predictions per puzzle_id for safe resume.",
+    )
 
     gate_cmd = subparsers.add_parser("gate", help="Verify candidate report against Eval Gate.")
     gate_cmd.add_argument("--candidate", type=Path, required=True)
     gate_cmd.add_argument("--champion", type=Path, default=None)
     gate_cmd.add_argument("--config", type=Path, default=Path("configs/eval.yaml"))
 
+    load_dotenv_file()
     args = parser.parse_args()
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
 
@@ -382,7 +549,13 @@ def main() -> None:
     oracle_cfg = cfg["oracle"]
     reward_cfg = cfg["reward"]
     weights = RewardWeights.model_validate(reward_cfg["weights"])
-    client = OpenAICompatibleClient(base_url=args.base_url, model=args.model)
+    client = OpenAICompatibleClient(
+        base_url=args.base_url,
+        model=args.model,
+        max_tokens=args.max_tokens,
+        rpm=args.rpm,
+        max_retries=args.max_retries,
+    )
 
     with StockfishOracle(
         stockfish_path=oracle_cfg["stockfish_path"],
@@ -406,6 +579,7 @@ def main() -> None:
             weights=weights,
             blunder_cpl_cutoff=float(reward_cfg["blunder_cpl_cutoff"]),
             cpl_decay_scale=float(reward_cfg["cpl_decay_scale"]),
+            predictions_cache_path=args.predictions_cache,
         )
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
