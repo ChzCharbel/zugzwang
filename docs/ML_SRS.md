@@ -181,18 +181,18 @@ Implemented in `.github/workflows/ci.yml`:
 ### 9.1 Compute Split
 - **Local Workstation (Windows, GTX 1650 Ti 4–6 GB VRAM, CPU) — `$0`:**
   - Code development, linting, `pytest`, Stockfish eval development, dataset preprocessing, Docker Compose testing, local `llama.cpp` GGUF inference testing.
-- **AWS Cloud (`$100` Credits Available):**
+- **AWS Cloud (`$100` Credits Available, Region `us-east-2`):**
   - `Amazon S3`: Versioned storage for processed datasets, LoRA adapters, merged/quantized weights, and eval artifacts.
+  - `Amazon SageMaker Training Jobs` (`ml.g5.xlarge`, `1× NVIDIA A10G 24 GB`, `bf16` support): Ephemeral managed GPU compute for Stage 1 SFT and Stage 2 GRPO/DPO, auto-terminating upon completion with `MaxRuntimeInSeconds` spend bounds.
   - `Amazon ECR`: Docker image registry for FastAPI gateway and inference containers.
-  - `Amazon EC2 g5.xlarge` (`1× NVIDIA A10G 24 GB`, `bf16` support): Ephemeral compute for Stage 1 SFT, Stage 2 GRPO/DPO, and `vLLM` + `k6` load benchmarks.
-  - *(Optional low-cost demo)* `EC2 t3.medium` / `ECS Fargate` CPU running GGUF `Q4_K_M` only when demoing live.
+  - `Amazon EC2` / `ECS` (CPU or GPU depending on approved quota): Production serving and `k6` load benchmarks.
 
 ### 9.2 AWS Budget Allocation (Hard Cap: `$40` of `$100` Credits)
 
 | Resource | Estimated Usage | Est. Cost (USD) | Guardrail |
 | :--- | :--- | :---: | :--- |
-| `EC2 g5.xlarge` — Stage 1 SFT + Ablation | ~4 hrs (`On-Demand` / `Spot`) | `$2 – $5` | Terminate/Stop immediately post-run; auto-shutdown script |
-| `EC2 g5.xlarge` — Stage 2 GRPO/DPO | ~6 hrs (`On-Demand` / `Spot`) | `$3 – $7` | Checkpoint every `N` steps to S3 |
+| `SageMaker ml.g5.xlarge` — Stage 1 SFT (25k × 2 ep) | ~2–3 hrs (`On-Demand` / `Spot`) | `$2 – $5` | Auto-terminates on completion + `MaxRuntimeInSeconds` hard cap |
+| `SageMaker ml.g5.xlarge` — Stage 2 GRPO/DPO | ~4–6 hrs (`On-Demand` / `Spot`) | `$3 – $8` | Checkpoint every `N` steps to S3 |
 | `EC2 g5.xlarge` — `vLLM` + `k6` Benchmarks | ~3 hrs | `$3` | Run scripted benchmark, save reports, stop instance |
 | `S3` + `ECR` + EBS storage | ~50 GB over 2 months | `$2 – $5` | Lifecycle rules on temp checkpoints |
 | **Buffer / Re-runs (e.g., 7B stretch)** | Contingent | `$10 – $20` | **AWS Budgets Alarms at `$25` and `$50`** |
