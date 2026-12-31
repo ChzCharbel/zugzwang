@@ -76,7 +76,7 @@ def build_training_job_spec(
     if max_steps > 0:
         hyperparameters["max-steps"] = str(max_steps)
     if smoke_test:
-        hyperparameters["smoke-test"] = ""
+        hyperparameters["smoke-test"] = "true"
 
     stopping: dict[str, int] = {"MaxRuntimeInSeconds": max_runtime_s}
     if use_spot:
