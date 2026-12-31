@@ -28,6 +28,8 @@ htmlcov/
 # ML Data, Weights & Large Artifacts (stored in AWS S3, never in Git)
 data/raw/
 data/processed/
+reports/cache/
+*.predictions.jsonl
 data/*.csv
 data/*.zst
 data/*.jsonl

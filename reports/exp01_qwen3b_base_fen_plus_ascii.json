@@ -1,0 +1,60 @@
+{
+  "run_id": "EXP-01",
+  "timestamp_utc": "2026-12-29T23:38:52.983628+00:00",
+  "git_commit": "d69c24e",
+  "dataset_path": "data\\processed\\test.jsonl",
+  "dataset_sha256": "64af93374e55883c6471c919a9f51abcd6583cc688ee8f71f573b4d68f7b1edb",
+  "model_id": "qwen2.5-3b-instruct-q4_k_m",
+  "representation": "fen_plus_ascii",
+  "stockfish_version": "Stockfish 19",
+  "seed": 42,
+  "summary": {
+    "total_puzzles": 500,
+    "json_valid_rate": 0.626,
+    "legal_move_rate": 0.014,
+    "exact_match_rate": 0.0,
+    "avg_cpl": 1307.2857142857142,
+    "motif_f1": 0.050298412698412696,
+    "avg_total_reward": 0.1042447619047619,
+    "p50_latency_ms": 1383.1153999999515,
+    "p95_latency_ms": 1517.8676999985325,
+    "by_elo_band": {
+      "1000-1400": {
+        "count": 125,
+        "json_valid_rate": 0.64,
+        "legal_move_rate": 0.032,
+        "exact_match_rate": 0.0,
+        "avg_cpl": 1331.25,
+        "motif_f1": 0.0603047619047619,
+        "avg_total_reward": 0.11144571428571427
+      },
+      "1400-1800": {
+        "count": 125,
+        "json_valid_rate": 0.6,
+        "legal_move_rate": 0.008,
+        "exact_match_rate": 0.0,
+        "avg_cpl": 1999.0,
+        "motif_f1": 0.06786031746031745,
+        "avg_total_reward": 0.10177904761904762
+      },
+      "1800-2200": {
+        "count": 125,
+        "json_valid_rate": 0.616,
+        "legal_move_rate": 0.0,
+        "exact_match_rate": 0.0,
+        "avg_cpl": null,
+        "motif_f1": 0.02148571428571429,
+        "avg_total_reward": 0.09562285714285715
+      },
+      "2200+": {
+        "count": 125,
+        "json_valid_rate": 0.648,
+        "legal_move_rate": 0.016,
+        "exact_match_rate": 0.0,
+        "avg_cpl": 913.5,
+        "motif_f1": 0.05154285714285715,
+        "avg_total_reward": 0.10813142857142857
+      }
+    }
+  }
+}
