@@ -12,8 +12,9 @@
 | `EXP-01` | 2026-12-29 | `d69c24e` | Board Repr Ablation | `Qwen2.5-3B-Instruct` (`Q4_K_M`) | `fen_plus_ascii` | 62.6% | 1.4% | 0.0% | 1307.3 | 0.050 | +5.6pp JSON, +28% rel Motif F1; still fails legality zero-shot (`p95: 1518 ms`) |
 | `EXP-02` | 2026-12-30 | `0ea6c47` | Frontier Reference | `gemini-3.5-flash-lite` | `fen_plus_ascii` | 81.0% | 71.2% | 31.8% | 510.0 | 0.266 | Frontier ceiling (`p50: 1077 ms`, `p95: 5380 ms`) |
 | `EXP-03` | 2027-01-01 | `a0308a2` | Stage 1 SFT (`QLoRA`, 1 ep) | `Qwen2.5-3B-Instruct` (`Q4_K_M`) | `fen_plus_ascii` | 100.0% | 68.2% | 11.8% | 1039.5 | 0.470 | Beats Gemini on JSON (+19pp) & Motif F1 (+77% rel); fails 90% legal gate -> motivates M3 RL/DPO |
-| `EXP-04` | TBD | — | Stage 2 `GRPO`/`DPO` | `EXP-03` merged | Best of `EXP-00/01` | — | — | — | — | — | Champion candidate |
-| `EXP-05` | TBD | — | Quantization Check | `EXP-04` (`AWQ`/`GGUF`) | Best of `EXP-00/01` | — | — | — | — | — | Check `NFR-04` |
+| `EXP-04` | 2027-01-01 | `daa2189` | Stage 2A On-Policy DPO (2 ep, `β=0.1`) | `EXP-03` merged (`Q4_K_M`) | `fen_plus_ascii` | 94.4% | 56.6% | 9.6% | 996.0 | 0.304 | **REJECTED by Eval Gate** (likelihood displacement + motif-length hacking); `EXP-03` remains champion -> motivates `EXP-05` Online GRPO |
+| `EXP-05` | TBD | — | Stage 2B Online Stockfish `GRPO` | `EXP-03` merged | `fen_plus_ascii` | — | — | — | — | — | Champion candidate |
+| `EXP-06` | TBD | — | Quantization Check | Best Stage 2 (`AWQ`/`GGUF`) | `fen_plus_ascii` | — | — | — | — | — | Check `NFR-04` |
 
 ---
 
@@ -70,6 +71,27 @@
   - Spatial grounding breakthrough: `empty_from_square = 0`, `opponent_piece = 1`, `illegal_geometry_or_check = 158` (`499/500` outputs selected an actual piece owned by the active player!).
   - Remaining failure modes are purely blocked sliding rays / pins / king-in-check legality (`31.8%`) and tactical blunders (`avg_cpl = 1039.5 cp`) because SFT token cross-entropy never explicitly penalizes illegal moves or high CPL.
 - **Decision:** M2 complete. Directly motivates **M3 (Stage 2 Verifiable Alignment — `GRPO`/`DPO` with Stockfish reward)** targeting blocked-ray legality (`>=90%`) and CPL reduction.
+
+### [EXP-04] Stage 2A On-Policy Stockfish DPO (`EXP-03` merged, 1,986 pairs × 2 epochs, SageMaker `ml.g5.xlarge`)
+- **Date:** 2027-01-01
+- **Commit / Config:** `daa2189` / `configs/dpo.yaml` (`r=16`, `alpha=32`, `β=0.1`, `lr=1e-5`, NF4 + `bf16`, `250` steps = 2 epochs, no NLL anchor)
+- **Preference Dataset:** Locally mined on-policy from `EXP-03` (`K=3`, `temp=0.85`, `$0` AWS): `1,986` train pairs (`99.3%` yield, avg `ΔR = 0.7301`: `1,360` `illegal_move` [68.5%] + `621` `high_cpl_blunder` [31.3%] + `1` `invalid_json` + `4` `suboptimal`) and `200` val pairs (`100%` yield, avg `ΔR = 0.7360`), uploaded to `s3://zugzwang-ml-936247666656-us-east-2/datasets/v2-dpo/`.
+- **Training Job & Compute:** `zugzwang-dpo-exp04-20270101-023246` on Amazon SageMaker `1× ml.g5.xlarge` Managed Spot (`us-east-2`), `TrainingTimeInSeconds: 5406`, `BillableTimeInSeconds: 1817` (~66.4% Spot savings). Offline validation metrics looked strong (`train_loss = 0.1958`, `eval_loss = 0.1568`, step-100 `eval_rewards/accuracies = 94.0%`, `eval_rewards/margins = +4.375`), but implicit chosen rewards drifted negative (`eval_rewards/chosen = -6.21`, step-220 train `rewards/chosen = -7.27`, `rewards/rejected = -13.30`). Exported merged weights quantized to `GGUF Q4_K_M` (`1.83 GiB`, `4.99 BPW`).
+- **Hypothesis:** On-policy preference optimization contrasting Stockfish-verified solutions against `EXP-03`'s own illegal moves and blunders will raise `legal_move_rate` toward `>=90%` and lower `avg_cpl`.
+- **Results (500 locked puzzles, Stockfish 19, local GTX 1660 Ti):**
+  - Report: `reports/exp04_qwen3b_dpo_fen_plus_ascii.json`
+  - **JSON Valid:** `100.0% -> 94.4%` (`-5.6 pp` regression vs `EXP-03`).
+  - **Legal Move Rate:** `68.2% -> 56.6%` (`-11.6 pp` regression vs `EXP-03`).
+  - **Exact Puzzle Match:** `11.8% -> 9.6%` (`48/500`).
+  - **Avg CPL (legal moves):** `1039.5 -> 996.0` (**`-43.6 cp` improvement**, reaching `780.9 cp` on `2200+` puzzles).
+  - **Tactical Motif F1:** `0.470 -> 0.304` (`-0.166` regression).
+  - **Avg Total Reward:** `0.428 -> 0.358`.
+  - **Latency:** `p50/p95 = 1,628 / 1,750 ms` (`+233 ms` p50 bloat vs `EXP-03`).
+  - **CI Eval Gate (vs `EXP-03`):** **`FAILED` / REJECTED** on 3 checks: `JSON valid rate 0.9440 < 0.9700`, `Legal move rate 0.5660 < 0.9000`, and `Legality regressed by 0.1160 (allowed <= 0.0100)`.
+- **Qualitative Error Analysis (all 28 invalid JSONs + all 189 illegal moves on valid JSON):**
+  - **Root Cause 1 — DPO Likelihood Displacement:** Because `chosen` and `rejected` share ~90% identical structured JSON tokens and differ mainly in `best_move` (4–5 chars), vanilla DPO without an SFT/NLL anchor pulled down log-probabilities of both `rejected` and `chosen` (`rewards/chosen = -7.27`), eroding free-generation move legality despite `94%` offline pairwise accuracy. Piece-ownership grounding stayed intact (`illegal_geometry_or_check = 188`, `empty_from_square = 1`, `opponent_piece = 0`).
+  - **Root Cause 2 — Motif-List Length / Repetition Hacking:** Of the 28 schema failures, ~19 violated `tactical_motifs` `max_length=4` by emitting `5`–`13` repeated motifs (e.g., `["crushing","endgame","zugzwang","xRayAttack","zugzwang"]`), 3 hit `EOF` truncation at `1,256`–`1,909` chars due to repetition loops (`max_tokens=512`), and 3 emitted a stray `}` after `principal_variation`. This length bias directly explains both the Motif F1 drop (`0.470 -> 0.304`) and the `+233 ms` latency increase.
+- **Decision:** **REJECT `EXP-04`; keep `EXP-03` as production champion.** Empirically validates the necessity of deterministic Eval Gates over offline `eval_loss` and directly motivates **`EXP-05` (Stage 2B Online Stockfish GRPO)** starting from `EXP-03`, where live verifiable rewards ($R_{\text{schema}} = 0 \Rightarrow R_{\text{total}} = 0$) and an explicit KL penalty to `EXP-03` eliminate both likelihood displacement and length hacking.
 
 ### Template (Copy for each new run)
 ```markdown

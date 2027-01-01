@@ -3,7 +3,7 @@
 > *In chess, **zugzwang** is a position where every move worsens the player's standing—making exact tactical calculation essential.*  
 > **Eval-Driven ML Engineering** project combining **two-stage LLM post-training (`QLoRA` SFT + verifiable `GRPO`/`DPO` with Stockfish)** and **production serving (`FastAPI`, `Redis` Zobrist caching, `vLLM`/`llama.cpp`, `Docker`, `AWS`, `k6`, `GitHub Actions`)**.
 
-![Status](https://img.shields.io/badge/status-M2%20Complete-brightgreen)
+![Status](https://img.shields.io/badge/status-M3%20In%20Progress-blue)
 ![Methodology](https://img.shields.io/badge/methodology-Eval--Driven%20ML-informational)
 ![Python](https://img.shields.io/badge/python-3.11+-3776AB)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -78,9 +78,9 @@ All moves use unambiguous **UCI notation** validated programmatically via `pytho
 | `Qwen2.5-3B-Instruct` (Base, `Q4_K_M`) | Raw FEN | 57.0% | 1.2% | 0.0% | 1301.8 | 0.039 | 1,168 ms *(GTX 1660 Ti)* | ~$0 *(local)* |
 | `Qwen2.5-3B-Instruct` (Base, `Q4_K_M`) | FEN + ASCII | 62.6% | 1.4% | 0.0% | 1307.3 | 0.050 | 1,518 ms *(GTX 1660 Ti)* | ~$0 *(local)* |
 | Frontier Reference (`gemini-3.5-flash-lite`) | FEN + ASCII | 81.0% | 71.2% | 31.8% | 510.0 | 0.266 | 5,380 ms *(Cloud API)* | Free Tier *(~$0.05 paid)* |
-| **Stage 1: SFT (`QLoRA`, `Q4_K_M`)** | FEN + ASCII | **100.0%** | 68.2% | 11.8% | 1039.5 | **0.470** | 1,565 ms *(GTX 1660 Ti)* | ~$0 *(local)* |
-| **Stage 2: SFT + `GRPO`/`DPO`** | Best Ablation | TBD *(M3)* | TBD | TBD | TBD | TBD | TBD | TBD |
-| **Stage 2 Quantized (`AWQ`/`GGUF`)** | Best Ablation | TBD *(M3)* | TBD | TBD | TBD | TBD | TBD | TBD |
+| **Stage 1: SFT (`QLoRA`, `Q4_K_M`) — Champion** | FEN + ASCII | **100.0%** | **68.2%** | 11.8% | 1039.5 | **0.470** | 1,565 ms *(GTX 1660 Ti)* | ~$0 *(local)* |
+| Stage 2A: On-Policy DPO (`Q4_K_M`, *Rejected*) | FEN + ASCII | 94.4% | 56.6% | 9.6% | **996.0** | 0.304 | 1,750 ms *(GTX 1660 Ti)* | ~$0 *(local)* |
+| **Stage 2B: Online Stockfish `GRPO`** | FEN + ASCII | TBD *(M3)* | TBD | TBD | TBD | TBD | TBD | TBD |
 
 ---
 
@@ -96,7 +96,7 @@ This project follows **Eval-Driven ML Engineering** (detailed in [`docs/ML_SRS.m
 | **M0 — Spec, Scaffolding & CI** | `ML_SRS.md`, `pyproject.toml`, Pydantic schemas, FEN/Zobrist utilities, `ruff` + `pytest` CI | Done |
 | **M1 — Dataset, Oracle & Baselines** | Stratified Lichess split (Zobrist deduplicated), Stockfish reward/eval harness, Base & Frontier baselines | Done |
 | **M2 — Stage 1: SFT (`QLoRA`) + Ablation** | Local smoke test -> AWS `ml.g5.xlarge` Spot training -> `EXP-03` 500-puzzle eval -> S3 artifact | Done |
-| **M3 — Stage 2: `GRPO`/`DPO` + Quantization** | Verifiable Stockfish post-training, `AWQ`/`GGUF` export, full comparison table | Planned |
+| **M3 — Stage 2: `DPO`/`GRPO` + Quantization** | On-Policy DPO audited (`EXP-04`, rejected by Eval Gate); Online Stockfish GRPO (`EXP-05`) next | In Progress |
 | **M4 — Production Serving, AWS & Load Tests** | `FastAPI` + `Redis` Zobrist cache + `python-chess` guardrail + `/metrics` + `Docker` + `k6` + AWS deploy | Planned |
 
 ---
