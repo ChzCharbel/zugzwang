@@ -1,0 +1,58 @@
+# Stage 2A Stockfish-Verified On-Policy DPO configuration (EXP-04)
+seed: 42
+
+model:
+  base_model_id: "models/exp03-sft/merged"
+  representation: "fen_plus_ascii"
+  max_length: 768
+  max_prompt_length: 512
+
+mining:
+  train_puzzles: 2000
+  val_puzzles: 200
+  samples_per_puzzle: 3
+  temperature: 0.85
+  max_tokens: 320
+  min_reward_margin: 0.25
+  on_policy_chosen_threshold: 0.90
+  concurrency: 4
+  stockfish_path: "stockfish"
+  stockfish_depth: 10
+  stockfish_nodes: 30000
+  mate_score_cp: 1000
+
+qlora:
+  load_in_4bit: true
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+  bnb_4bit_compute_dtype: "bfloat16"
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+
+training:
+  beta: 0.1
+  num_train_epochs: 2
+  per_device_train_batch_size: 2
+  per_device_eval_batch_size: 2
+  gradient_accumulation_steps: 8
+  learning_rate: 5.0e-5
+  warmup_ratio: 0.08
+  weight_decay: 0.01
+  lr_scheduler_type: "cosine"
+  bf16: true
+  gradient_checkpointing: true
+  optim: "paged_adamw_8bit"
+  logging_steps: 10
+  eval_steps: 50
+  save_steps: 100
+  save_total_limit: 2
+  merge_and_save: true
