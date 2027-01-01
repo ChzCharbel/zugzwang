@@ -270,22 +270,17 @@ class VerifiableChessRewardSuite:
 
     def reward_schema(self, completions: Sequence[Any], **kwargs: Any) -> list[float]:
         return [
-            self.weights.schema_weight * b.r_schema
-            for b in self.score_batch(completions, **kwargs)
+            self.weights.schema_weight * b.r_schema for b in self.score_batch(completions, **kwargs)
         ]
 
     def reward_legal(self, completions: Sequence[Any], **kwargs: Any) -> list[float]:
         return [self.weights.legal * b.r_legal for b in self.score_batch(completions, **kwargs)]
 
     def reward_tactics(self, completions: Sequence[Any], **kwargs: Any) -> list[float]:
-        return [
-            self.weights.tactics * b.r_tactics for b in self.score_batch(completions, **kwargs)
-        ]
+        return [self.weights.tactics * b.r_tactics for b in self.score_batch(completions, **kwargs)]
 
     def reward_motifs(self, completions: Sequence[Any], **kwargs: Any) -> list[float]:
-        return [
-            self.weights.motifs * b.r_motifs for b in self.score_batch(completions, **kwargs)
-        ]
+        return [self.weights.motifs * b.r_motifs for b in self.score_batch(completions, **kwargs)]
 
     def reward_total(self, completions: Sequence[Any], **kwargs: Any) -> list[float]:
         return [b.r_total for b in self.score_batch(completions, **kwargs)]
