@@ -70,6 +70,8 @@ def resolve_stockfish_path(configured_path: str = "stockfish") -> str | None:
         [
             "stockfish.exe",
             "stockfish",
+            "/usr/games/stockfish",
+            "/usr/bin/stockfish",
             str(Path("bin") / "stockfish.exe"),
             str(Path("bin") / "stockfish"),
         ]

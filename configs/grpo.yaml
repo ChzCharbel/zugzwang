@@ -1,0 +1,67 @@
+# Stage 2B Online Stockfish-Verified GRPO configuration (EXP-05)
+seed: 42
+
+model:
+  base_model_id: "models/exp03-sft/merged"
+  representation: "fen_plus_ascii"
+  max_prompt_length: 512
+  max_completion_length: 220
+
+oracle:
+  stockfish_path: "stockfish"
+  require_stockfish: true
+  depth: 10
+  nodes: 25000
+  threads: 1
+  hash_mb: 64
+  mate_score_cp: 1000
+
+reward:
+  weights:
+    schema: 0.15
+    legal: 0.25
+    tactics: 0.45
+    motifs: 0.15
+  blunder_cpl_cutoff: 150.0
+  cpl_decay_scale: 100.0
+
+qlora:
+  load_in_4bit: true
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+  bnb_4bit_compute_dtype: "bfloat16"
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+
+training:
+  # Explicit KL regularization to Stage 1 SFT champion (prevents DPO likelihood displacement)
+  beta: 0.04
+  num_generations: 4
+  temperature: 0.85
+  top_p: 0.95
+  max_steps: 200
+  num_train_epochs: 1
+  # per_device_train_batch_size must be divisible by num_generations in TRL GRPOTrainer
+  per_device_train_batch_size: 4
+  gradient_accumulation_steps: 4
+  learning_rate: 1.0e-5
+  warmup_ratio: 0.08
+  weight_decay: 0.01
+  lr_scheduler_type: "cosine"
+  max_grad_norm: 0.5
+  bf16: true
+  gradient_checkpointing: true
+  optim: "paged_adamw_8bit"
+  logging_steps: 5
+  save_steps: 40
+  save_total_limit: 2
+  merge_and_save: true
