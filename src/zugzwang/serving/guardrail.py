@@ -9,6 +9,7 @@ import chess
 from zugzwang.board import check_pv_legality
 from zugzwang.eval.reward import parse_analysis_json
 from zugzwang.schema import TacticalAnalysis
+from zugzwang.train.prepare_sft import generate_factual_explanation
 
 
 @dataclass(frozen=True)
@@ -34,7 +35,7 @@ def validate_model_output(raw_output: str, board: chess.Board) -> GuardrailCheck
             illegal_move_detected=False,
         )
 
-    best_legal, _legal_pv, _total_pv = check_pv_legality(
+    best_legal, legal_pv, total_pv = check_pv_legality(
         board,
         analysis.best_move,
         analysis.principal_variation,
@@ -46,6 +47,29 @@ def validate_model_output(raw_output: str, board: chess.Board) -> GuardrailCheck
                 f"Proposed best_move '{analysis.best_move}' is illegal on the given board."
             ),
             illegal_move_detected=True,
+        )
+
+    # Guarantee 100% sequential legality across the returned principal_variation prefix
+    # and re-ground the explanation if hallucinated PV[1..2] moves were stripped or checkmate
+    # was misdescribed by the LLM.
+    sim_after_best = board.copy(stack=False)
+    sim_after_best.push(chess.Move.from_uci(analysis.best_move))
+    missed_mate = sim_after_best.is_checkmate() and "mate" not in analysis.explanation.lower()
+
+    if legal_pv < total_pv or missed_mate:
+        verified_pv = analysis.principal_variation[: max(1, legal_pv)]
+        grounded_explanation = generate_factual_explanation(
+            board,
+            analysis.best_move,
+            verified_pv,
+            analysis.tactical_motifs,
+            seed_key=board.fen(),
+        )
+        analysis = analysis.model_copy(
+            update={
+                "principal_variation": verified_pv,
+                "explanation": grounded_explanation,
+            }
         )
 
     return GuardrailCheck(analysis=analysis, failure_reason=None, illegal_move_detected=False)

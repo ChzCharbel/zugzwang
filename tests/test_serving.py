@@ -91,6 +91,15 @@ def _build_client(
     return TestClient(app), mock_inf
 
 
+def test_demo_dashboard_root_returns_html() -> None:
+    client, _ = _build_client([_make_json()])
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert "text/html" in resp.headers["content-type"]
+    assert "zugzwang" in resp.text.lower()
+    assert "/v1/analyze" in resp.text
+
+
 def test_health_and_ready_endpoints() -> None:
     client, _ = _build_client([_make_json()], healthy_inference=True)
     r_health = client.get("/health")
@@ -163,6 +172,29 @@ def test_guardrail_recovers_illegal_move_with_targeted_retry() -> None:
     assert "f3g5" in retry_prompt
     assert "IMPORTANT CORRECTION" in retry_prompt
     assert retry_temp == pytest.approx(0.2)
+
+
+def test_guardrail_trims_illegal_pv_suffix_after_checkmate() -> None:
+    mate_in_one_fen = "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"
+    hallucinated_pv = json.dumps(
+        {
+            "best_move": "d1d8",
+            "principal_variation": ["d1d8", "g8h7", "d8h8"],
+            "tactical_motifs": ["crushing", "endgame"],
+            "eval_bucket": "winning_white",
+            "explanation": "White plays Rd8+ (d1d8). After Kh7, Rf6 keeps decisive control.",
+        }
+    )
+    client, _ = _build_client([hallucinated_pv])
+
+    resp = client.post("/v1/analyze", json={"fen": mate_in_one_fen})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["guardrail_triggered"] is False
+    assert body["analysis"]["best_move"] == "d1d8"
+    assert body["analysis"]["principal_variation"] == ["d1d8"]
+    assert "Kh7" not in body["analysis"]["explanation"]
+    assert "Rd8#" in body["analysis"]["explanation"]
 
 
 def test_guardrail_returns_502_when_retries_exhausted_enforcing_nfr03() -> None:
