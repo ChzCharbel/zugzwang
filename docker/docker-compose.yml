@@ -1,0 +1,37 @@
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      ZUGZWANG_INFERENCE_BASE_URL: "${ZUGZWANG_INFERENCE_BASE_URL:-http://host.docker.internal:8080/v1}"
+      ZUGZWANG_MODEL_ID: "${ZUGZWANG_MODEL_ID:-zugzwang-exp05-grpo-q4_k_m}"
+      ZUGZWANG_REDIS_URL: "redis://redis:6379/0"
+      ZUGZWANG_RATE_LIMIT_RPM: "${ZUGZWANG_RATE_LIMIT_RPM:-600}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8000:8000"
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    depends_on:
+      - api
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
