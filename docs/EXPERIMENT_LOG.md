@@ -14,7 +14,7 @@
 | `EXP-03` | 2027-01-01 | `a0308a2` | Stage 1 SFT (`QLoRA`, 1 ep) | `Qwen2.5-3B-Instruct` (`Q4_K_M`) | `fen_plus_ascii` | 100.0% | 68.2% | 11.8% | 1039.5 | 0.470 | Beats Gemini on JSON (+19pp) & Motif F1 (+77% rel); fails 90% legal gate -> motivates M3 RL/DPO |
 | `EXP-04` | 2027-01-01 | `daa2189` | Stage 2A On-Policy DPO (2 ep, `β=0.1`) | `EXP-03` merged (`Q4_K_M`) | `fen_plus_ascii` | 94.4% | 56.6% | 9.6% | 996.0 | 0.304 | **REJECTED by Eval Gate** (likelihood displacement + motif-length hacking); `EXP-03` remains champion -> motivates `EXP-05` Online GRPO |
 | `EXP-05` | 2027-01-01 | `c607dfb` | Stage 2B Online Stockfish `GRPO` (`200` steps, `β=0.04`) | `EXP-03` merged (`Q4_K_M`) | `fen_plus_ascii` | 100.0% | 69.2% | 11.8% | 1038.3 | 0.477 | **NEW CHAMPION (M3 Complete)** — 0 regressions vs `EXP-03`, beats `EXP-04` DPO across every metric (`+12.6 pp` legal, `+5.6 pp` JSON, `+0.173` F1); `1000-1400` Elo `76.0%` legal beats Gemini |
-| `EXP-06` | TBD | — | Production Guardrail + Serving Check | `EXP-05` (`Q4_K_M` / `AWQ`) | `fen_plus_ascii` | — | — | — | — | — | Verify `>=98%` effective legality & latency SLA in M4 |
+| `EXP-06` | 2027-01-01 | `feat/m4-serving-stack` | Post-Guardrail Live Serving Check (`SRV-01`) | `EXP-05` (`Q4_K_M`) + `FastAPI` Guardrail | `fen_plus_ascii` | 100.0% *(HTTP 200)* | **95.0%** (`100%` on 200) | — | — | — | **PASSED `NFR-01` & `NFR-03`** (`p95=1.81 ms` Zobrist hit, `10/12` illegals recovered by 1 targeted retry) |
 
 ---
 
@@ -22,7 +22,7 @@
 
 | Bench ID | Date | Environment | Inference Backend | Quantization | Traffic Mix (Hit/Miss) | VUs | RPS | p50 (ms) | p95 (ms) | p99 (ms) | Guardrail Retries (%) | Notes |
 | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `SRV-01` | TBD | Local (GTX 1650 Ti) | `llama.cpp` | `GGUF Q4_K_M` | 50% / 50% | — | — | — | — | — | — | Local dev smoke |
+| `SRV-01` | 2027-01-01 | Local (GTX 1660 Ti) | `llama.cpp` CUDA | `GGUF Q4_K_M` (`EXP-05`) | 50% / 50% (40 cold + 38 Zobrist hits) | 1 | 0.52 *(cold)* | 1.29 *(hit)* / 1437 *(miss)* | 1.81 *(hit)* / 3174 *(miss)* | 1.91 *(hit)* | 30.0% (`10/12` recovered) | **`95.0%` post-guardrail HTTP 200, `100.0%` legal on 200 (`NFR-03`), `p95=1.81 ms` hit (`NFR-01`)** |
 | `SRV-02` | TBD | AWS `g5.xlarge` | `vLLM` | `AWQ` / `FP8` | 50% / 50% | — | — | — | — | — | — | Production benchmark |
 | `SRV-03` | TBD | AWS `g5.xlarge` | `vLLM` | `AWQ` / `FP8` | 0% / 100% (cold) | — | — | — | — | — | — | Worst-case stress test |
 

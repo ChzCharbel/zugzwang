@@ -1,0 +1,22 @@
+# Production Serving Configuration (FastAPI + Redis Zobrist Cache + Guardrail)
+inference:
+  base_url: "http://127.0.0.1:8080/v1"
+  model: "zugzwang-exp05-grpo-q4_k_m"
+  representation: "fen_plus_ascii"
+  timeout_s: 30.0
+  max_tokens: 256
+  temperature: 0.0
+  retry_temperature: 0.2
+  max_retries: 1
+
+cache:
+  redis_url: "redis://127.0.0.1:6379/0"
+  ttl_seconds: 86400
+  key_prefix: "zugzwang:v1:zobrist:"
+
+rate_limit:
+  requests_per_minute: 120
+
+server:
+  host: "0.0.0.0"
+  port: 8000

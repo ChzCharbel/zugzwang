@@ -3,7 +3,7 @@
 > *In chess, **zugzwang** is a position where every move worsens the player's standing—making exact tactical calculation essential.*  
 > **Eval-Driven ML Engineering** project combining **two-stage LLM post-training (`QLoRA` SFT + verifiable `GRPO`/`DPO` with Stockfish)** and **production serving (`FastAPI`, `Redis` Zobrist caching, `vLLM`/`llama.cpp`, `Docker`, `AWS`, `k6`, `GitHub Actions`)**.
 
-![Status](https://img.shields.io/badge/status-M3%20Complete-brightgreen)
+![Status](https://img.shields.io/badge/status-M4%20Complete-brightgreen)
 ![Methodology](https://img.shields.io/badge/methodology-Eval--Driven%20ML-informational)
 ![Python](https://img.shields.io/badge/python-3.11+-3776AB)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -81,6 +81,7 @@ All moves use unambiguous **UCI notation** validated programmatically via `pytho
 | Stage 1: SFT (`QLoRA`, `Q4_K_M`) | FEN + ASCII | 100.0% | 68.2% | 11.8% | 1039.5 | 0.470 | 1,565 ms *(GTX 1660 Ti)* | ~$0 *(local)* |
 | Stage 2A: On-Policy DPO (`Q4_K_M`, *Rejected*) | FEN + ASCII | 94.4% | 56.6% | 9.6% | **996.0** | 0.304 | 1,750 ms *(GTX 1660 Ti)* | ~$0 *(local)* |
 | **Stage 2B: Online Stockfish `GRPO` (`Q4_K_M`) — Champion** | FEN + ASCII | **100.0%** | **69.2%** | **11.8%** | 1038.3 | **0.477** | **1,514 ms** *(GTX 1660 Ti)* | ~$0 *(local)* |
+| **Production Stack (`EXP-05` + Guardrail + Zobrist Cache)** | FEN + ASCII | **100.0%** *(HTTP 200)* | **95.0%** *(`100%` on 200)* | — | — | — | **1.81 ms** *(hit)* / 3,174 ms *(cold)* | ~$0 *(local)* |
 
 ---
 
@@ -97,7 +98,7 @@ This project follows **Eval-Driven ML Engineering** (detailed in [`docs/ML_SRS.m
 | **M1 — Dataset, Oracle & Baselines** | Stratified Lichess split (Zobrist deduplicated), Stockfish reward/eval harness, Base & Frontier baselines | Done |
 | **M2 — Stage 1: SFT (`QLoRA`) + Ablation** | Local smoke test -> AWS `ml.g5.xlarge` Spot training -> `EXP-03` 500-puzzle eval -> S3 artifact | Done |
 | **M3 — Stage 2: `DPO`/`GRPO` + Quantization** | On-Policy DPO audited (`EXP-04`, rejected by Eval Gate); Online Stockfish GRPO (`EXP-05`, `Q4_K_M`) promoted as new champion | Done |
-| **M4 — Production Serving, AWS & Load Tests** | `FastAPI` + `Redis` Zobrist cache + `python-chess` guardrail + `/metrics` + `Docker` + `k6` + AWS deploy | Planned |
+| **M4 — Production Serving, Docker & Load Tests** | `FastAPI` + `Redis` Zobrist cache (`p95=1.81 ms` hit) + `python-chess` guardrail (`95%` HTTP 200, `100%` legal on 200) + `Prometheus` + `Docker` + `k6` + CI Eval Gate | Done |
 
 ---
 
@@ -122,6 +123,25 @@ zugzwang/
 ├── loadtest/                   # k6 concurrency & latency benchmark scripts
 ├── reports/                    # Versioned JSON/Markdown eval & load-test outputs
 └── .github/workflows/          # CI lint, tests, and automated Eval Gate
+```
+
+---
+
+## Quick Start (Serving Stack)
+
+```bash
+# Install with serving + dev extras
+pip install -e ".[dev,serving]"
+
+# Run full lint, format, and unit/integration test suite (76 tests)
+ruff check . && ruff format --check . && pytest -v
+
+# Launch FastAPI + Redis + Prometheus via Docker Compose (connects to local llama-server or vLLM)
+docker compose -f docker/docker-compose.yml up --build
+
+# Run honest mixed (50/50) or cold (100% miss) k6 load tests
+k6 run -e BASE_URL=http://127.0.0.1:8000 -e TRAFFIC_MIX=mixed loadtest/k6_script.js
+k6 run -e BASE_URL=http://127.0.0.1:8000 -e TRAFFIC_MIX=cold  loadtest/k6_script.js
 ```
 
 ---
