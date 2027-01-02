@@ -6,8 +6,10 @@ import time
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, Response, status
+from fastapi.responses import HTMLResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from zugzwang.board import compute_zobrist_hash, format_board_prompt, parse_fen
@@ -95,6 +97,14 @@ def create_app(
         ),
         lifespan=lifespan,
     )
+
+    dashboard_html = (Path(__file__).resolve().parent / "static" / "index.html").read_text(
+        encoding="utf-8"
+    )
+
+    @app.get("/", response_class=HTMLResponse, tags=["demo"])
+    async def demo_dashboard() -> HTMLResponse:
+        return HTMLResponse(content=dashboard_html)
 
     @app.get("/health", tags=["ops"])
     async def health() -> dict[str, str]:

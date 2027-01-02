@@ -133,10 +133,11 @@ zugzwang/
 # Install with serving + dev extras
 pip install -e ".[dev,serving]"
 
-# Run full lint, format, and unit/integration test suite (76 tests)
+# Run full lint, format, and unit/integration test suite (78 tests)
 ruff check . && ruff format --check . && pytest -v
 
 # Launch FastAPI + Redis + Prometheus via Docker Compose (connects to local llama-server or vLLM)
+# Opens interactive chessboard demo at http://localhost:8000, Swagger at /docs, Prometheus at :9090
 docker compose -f docker/docker-compose.yml up --build
 
 # Run honest mixed (50/50) or cold (100% miss) k6 load tests
